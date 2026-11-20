@@ -85,7 +85,9 @@ def _iter_entities(entities, depth: int = 0, scale: float = 1.0) -> Iterator[tup
     """Encje modelu z rozwiniętymi blokami; ``scale`` – łączna skala wstawień bloków."""
     for e in entities:
         if e.dxftype() == "INSERT" and depth < 8:
-            s = scale * abs(e.dxf.get("xscale", 1.0) or 1.0)
+            # encje wirtualne zagnieżdżonego wstawienia mają już łączną skalę (ezdxf ją przenosi),
+            # więc nie mnożymy przez skalę bloku nadrzędnego
+            s = abs(e.dxf.get("xscale", 1.0) or 1.0)
             for a in e.attribs:
                 yield a, scale
             try:

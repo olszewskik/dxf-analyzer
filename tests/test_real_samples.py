@@ -14,6 +14,7 @@ SAMPLES = Path(__file__).parent.parent / "samples"
 
 # obrys gotowego elementu (rzut główny elementu)
 EXPECTED_ELEMENT = {
+    "43314-01.dxf": (177.88, 201.89),  # wymiar 177,9; łuk dołem poniżej wymiaru 193,6; bloki 2 × 0,5
     "43379-00.dxf": (488.98, 370.0),  # blok przeskalowany ×0,7; tabelka: xm=489 ym=370 (płaski)
     "58376-00.dxf": (1431.05, 438.0),  # wymiar 1431,1 na rzucie
     "58380-00.dxf": (633.69, 447.03),  # wymiar wysokości 447 na rzucie
@@ -32,6 +33,7 @@ EXPECTED_ELEMENT = {
 # rozwinięcie – wynik główny dla elementów giętych;
 # w tabelkach Liebherr „x(mm)= y(mm)=” podaje wymiar rozwinięcia
 EXPECTED_BLANK = {
+    "43314-01.dxf": (431.98, 229.63),  # blok „Zusch”; tabelka xm=431,98 ym=229,63
     "58376-00.dxf": (1465.78, 438.0),
     "58380-00.dxf": (733.22, 447.02),
     "B3897-00.DXF": (669.8, 45.0),  # „Cutting”
@@ -40,8 +42,14 @@ EXPECTED_BLANK = {
 }
 
 
+def _sample(name):
+    """Plik z ``samples/`` lub podkatalogu (np. ``samples/stare/``)."""
+    found = sorted(SAMPLES.rglob(name)) if SAMPLES.exists() else []
+    return found[0] if found else SAMPLES / name
+
+
 def _result(name):
-    path = SAMPLES / name
+    path = _sample(name)
     if not path.exists():
         pytest.skip(f"brak pliku {name}")
     return analyze(path).to_dict(include_geometry=False)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .blanks import mark_blank_views
+from .blanks import add_blank_block_view, mark_blank_views
 from .extract import ExtractOptions, drawing_units, extract_segments, load_document
 from .lineweight import keep_thick_lines
 from .models import AnalysisResult, Segment, View
@@ -57,6 +57,9 @@ def _analyze_dxf(source, name, extract_options, grouping_options, ocr) -> Analys
 
     warnings.extend(assign_scales(doc, views, texts))
     mark_blank_views(doc, views, texts)
+    # element gięty: rozwinięcie z bloku „Zusch” ma pierwszeństwo przed rozpoznaniem po opisach
+    if add_blank_block_view(doc, segments, views, extract_options) is not None:
+        warnings.append("Rozwinięcie z bloku Zusch")
     units = drawing_units(doc)
     if units in ("unknown", "unitless"):
         warnings.append("Brak jednostek w nagłówku ($INSUNITS) – zakładam mm")

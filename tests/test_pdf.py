@@ -113,3 +113,23 @@ def test_api_drawings_pairs_dxf_and_pdf(tmp_path):
     assert p1["confidence"] >= p1["pdf"]["confidence"]
     assert by_name["solo"]["dxf"] is None and by_name["solo"]["agreement"] is None
     assert "error" in by_name["x.txt"]
+
+
+def test_drawing_result_is_dxf_even_when_pdf_disagrees():
+    """Rozbieżność DXF i PDF – wynikiem zbiorczym pozostaje DXF."""
+    from dxf_analyzer.pairs import analyze_drawing
+
+    dxf = {"main_view_size": {"x": 100.0, "y": 50.0}, "confidence": 0.3, "is_blank": False}
+    pdf = {"main_view_size": {"x": 120.0, "y": 50.0}, "confidence": 0.95, "is_blank": False}
+    results = {"A.dxf": dxf, "A.pdf": pdf}
+    import dxf_analyzer.pairs as pairs
+
+    orig = pairs.analyze_one
+    pairs.analyze_one = lambda name, load, geometry: results[name]
+    try:
+        d = analyze_drawing("A", {".dxf": "A.dxf", ".pdf": "A.pdf"}, load=None)
+    finally:
+        pairs.analyze_one = orig
+    assert d["agreement"] is False
+    assert d["result"]["source"] == "dxf"
+    assert d["result"]["size"] == {"x": 100.0, "y": 50.0}

@@ -80,6 +80,10 @@ Kroki analizy:
    nie potwierdza skali normowej, skala rzutu wynika z pary wartości wymiarów przy nim.
 6. **Rozwinięcie** (`blanks.py`) – rzut opisany „Abwicklung / Blank”, „Zuschnitt”, „Cutting”,
    „Rozwinięcie” albo z notatką gięcia („R=… Beta=…”, „Biegelinie”) jest rozwinięciem blachy.
+   Dla elementu giętego (DXF) pierwszeństwo ma blok **`Zusch`** (rysunki SCO / Liebherr): jeśli istnieje,
+   to on jest rozwinięciem, a jego wymiar to wymiar w bloku (rysowany 1:1). Element jest gięty, gdy blok
+   zawiera notatkę gięcia albo rozwinięcie rozpoznano po opisach – w rysunkach płaskich blok `Zusch`
+   bez notatki to zwykły rzut elementu.
 7. **Wynik** (`main_view_size`, wymiary rzeczywiste) – dla elementu giętego **rozwinięcie** (`is_blank: true`),
    w pozostałych przypadkach rzut główny elementu (zwymiarowany, o największym polu). Dodatkowo
    obrys gotowego elementu (`element_size`) i maksimum X/Y po rzutach elementu (`max_view_size`).
@@ -100,6 +104,8 @@ proporcji z kształtem rzutu i ze skalą z opisu, obniża niska pewność znakó
 
 - `POST /api/analyze-drawings` – pliki DXF/PDF (`files`, max 200), parowane po nazwie; dla rysunku:
   `dxf`, `pdf` (pełne wyniki), `agreement`, `confidence`, `result` (źródło, wymiar, rozwinięcie)
+  – wynikiem (`result`) jest zawsze DXF, także gdy PDF daje inny wymiar (`agreement: false`);
+  PDF tylko gdy DXF brak albo nie dał wymiaru
 - `POST /api/analyze` – jeden plik (`file`), `POST /api/analyze-batch` – wiele plików bez parowania
 - parametr `geometry=false` – bez geometrii do podglądu
 

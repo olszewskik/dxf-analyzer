@@ -42,10 +42,9 @@ def analyze_drawing(name: str, files: dict[str, str], load, geometry: bool = Tru
     pdf = analyze_one(files[".pdf"], load, geometry) if ".pdf" in files else None
     cmp = compare_pair(dxf, pdf)
     ok = [r for r in (dxf, pdf) if _has_size(r)]
-    # rozbieżność – bardziej pewny odczyt; zgodne lub jeden plik – DXF ma pierwszeństwo (dokładniejszy)
+    # DXF ma zawsze pierwszeństwo (dokładna geometria), także przy rozbieżności z PDF – ta jest
+    # sygnalizowana przez ``agreement``; PDF tylko gdy DXF brak albo nie dał wymiaru
     best = ok[0] if ok else None
-    if cmp["agreement"] is False:
-        best = max(ok, key=lambda r: r["confidence"] or 0)
     return {
         "name": name,
         "dxf": dxf,

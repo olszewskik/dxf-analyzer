@@ -13,6 +13,7 @@ from .ocr import OcrText
 from .scale import numeric_values
 
 BASE_BY_SCALE_SOURCE = {
+    "blank_block": (0.9, "rozwinięcie z bloku Zusch (rysowane 1:1)"),
     "dimensions": (0.85, "skala z wymiarów DXF"),
     "view_label": (0.8, "skala z opisu rzutu"),
     "drawing_dimensions": (0.75, "skala z wymiarów innych rzutów"),
