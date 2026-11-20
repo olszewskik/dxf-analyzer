@@ -1,0 +1,43 @@
+[project]
+name = "dxf-analyzer"
+version = "0.1.0"
+description = "Analiza rysunków DXF – wymiary gabarytowe elementu po rzutach"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "ezdxf>=1.4.5",
+    "fastapi>=0.165.0",
+    "numpy>=2.5.5",
+    "pdfminer-six>=20260107",
+    "pillow>=13.0.0",
+    "pypdfium2>=5.15.2",
+    "python-multipart>=0.0.34",
+    "rapidocr-onnxruntime>=1.4.4",
+    "shapely>=2.2.0",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+dxf-analyzer = "dxf_analyzer:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "matplotlib>=3.11.2",
+    "pytest>=9.2.0",
+    "ruff>=0.17.5",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

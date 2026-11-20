@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DXF Analyzer</title>
+<style>
+  :root { --bg:#f6f7f9; --panel:#fff; --text:#1d2330; --muted:#6b7280; --line:#d9dde3;
+          --geom:#1d2330; --view:#2563eb; --main:#dc2626; --warn:#b45309; --err:#b91c1c;
+          --ok:#15803d; --mid:#b45309; --bad:#b91c1c; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --panel:#1d2128; --text:#e6e8eb; --muted:#9aa1ab; --line:#2e333b;
+            --geom:#d6d9de; --view:#60a5fa; --main:#f87171; --warn:#fbbf24; --err:#f87171;
+            --ok:#4ade80; --mid:#fbbf24; --bad:#f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  h1 { font-size:16px; margin:0 8px 0 0; }
+  button, .btn { font:inherit; padding:6px 12px; border:1px solid var(--line); border-radius:6px;
+                 background:var(--panel); color:var(--text); cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  button.on { border-color:var(--view); color:var(--view); font-weight:600; }
+  main { display:grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap:16px; padding:16px; height:calc(100vh - 60px); }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; height:auto; } #canvas { height:70vh; } }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:auto; min-height:0; }
+  #canvas { position:relative; display:flex; flex-direction:column; }
+  #canvas svg { flex:1; width:100%; min-height:0; display:block; }
+  #preview-head { padding:8px 12px; border-bottom:1px solid var(--line); display:grid; gap:4px; }
+  .empty { margin:auto; color:var(--muted); padding:24px; text-align:center; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric: tabular-nums; }
+  td, th { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { position:sticky; top:0; background:var(--panel); font-weight:600; z-index:1; }
+  td.num, th.num { text-align:right; white-space:nowrap; }
+  tbody tr { cursor:pointer; }
+  tbody tr.sel { background: color-mix(in srgb, var(--view) 14%, transparent); }
+  .warn { color:var(--warn); font-size:12px; }
+  .err { color:var(--err); font-size:12px; }
+  .muted { color:var(--muted); }
+  .small { font-size:12px; }
+  .tag { color:var(--view); font-weight:600; }
+  .views { font-size:12px; color:var(--muted); }
+  .views span { cursor:pointer; margin-right:8px; }
+  .views span.on { color:var(--main); font-weight:600; }
+  .conf { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .bar { width:44px; height:6px; border-radius:3px; background:var(--line); overflow:hidden; }
+  .bar i { display:block; height:100%; }
+  .hi { color:var(--ok); } .md { color:var(--mid); } .lo { color:var(--bad); }
+  .tabs { display:flex; gap:6px; }
+  ul.reasons { margin:0; padding-left:18px; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>DXF Analyzer</h1>
+  <label class="btn">Wybierz pliki DXF / PDF<input type="file" id="file" accept=".dxf,.pdf" multiple hidden></label>
+  <button id="csv" disabled>Eksport CSV</button>
+  <button id="clear" disabled>Wyczyść</button>
+  <span id="status" class="muted">Pliki o tej samej nazwie (DXF + PDF) są analizowane razem. Można też przeciągnąć pliki na stronę.</span>
+</header>
+<main>
+  <div class="panel">
+    <table>
+      <thead><tr>
+        <th>Rysunek</th><th class="num">X</th><th class="num">Y</th><th>Wynik</th>
+        <th title="Heurystyczna ocena poprawności wyniku">Pewność</th>
+        <th class="num">DXF</th><th class="num">PDF</th><th>Zgodność</th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div id="nofiles" class="empty">Brak plików.</div>
+  </div>
+  <div class="panel" id="canvas"><div class="empty">Wybierz rysunek z listy, aby zobaczyć podgląd.</div></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n) => n == null ? '—' : (+n).toLocaleString('pl-PL', { maximumFractionDigits: 2 });
+const stemOf = (name) => name.replace(/\.[^.]+$/, '');
+const extOf = (name) => (name.match(/\.[^.]+$/)?.[0] || '').toLowerCase();
+
+// rysunek: { key, name, files: {'.dxf': File, '.pdf': File}, data (odpowiedź API) | pending | error }
+let drawings = [];
+let current = null;          // indeks rysunku w podglądzie
+let currentSrc = {};         // indeks -> 'dxf' | 'pdf' w podglądzie
+let selectedView = {};       // `${i}:${src}` -> id rzutu
+
+async function addFiles(fileList) {
+  const files = [...fileList].filter(f => ['.dxf', '.pdf'].includes(extOf(f.name)));
+  if (!files.length) return;
+  const touched = new Set();
+  for (const f of files) {
+    const key = stemOf(f.name).toLowerCase();
+    let d = drawings.find(d => d.key === key);
+    if (!d) { d = { key, name: stemOf(f.name), files: {} }; drawings.push(d); }
+    d.files[extOf(f.name)] = f;
+    d.pending = true; d.data = null; d.error = null;
+    touched.add(d);
+  }
+  renderTable();
+  const queue = [...touched];
+  const CHUNK = 4;  // rysunków na żądanie (wszystkie pliki rysunku idą razem)
+  for (let i = 0; i < queue.length; i += CHUNK) {
+    const part = queue.slice(i, i + CHUNK);
+    $('#status').textContent = `Analiza ${Math.min(i + CHUNK, queue.length)} / ${queue.length} rysunków…`;
+    const fd = new FormData();
+    part.forEach(d => Object.values(d.files).forEach(f => fd.append('files', f)));
+    try {
+      const r = await fetch('/api/analyze-drawings', { method: 'POST', body: fd });
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.detail || r.statusText);
+      for (const d of part) {
+        const res = body.find(x => x.name && x.name.toLowerCase() === d.key);
+        d.pending = false;
+        if (res && !res.error) d.data = res; else d.error = res?.error || 'Brak wyniku';
+      }
+    } catch (e) {
+      part.forEach(d => { d.pending = false; d.error = e.message; });
+    }
+    renderTable();
+    if (current == null) show(drawings.indexOf(part[0]));
+    else if (part.includes(drawings[current])) show(current);
+  }
+  $('#status').textContent = `Rysunków: ${drawings.length}`;
+}
+
+function viewOf(i, src) {
+  const r = drawings[i]?.data?.[src];
+  if (!r || r.error || !r.views) return null;
+  return r.views.find(v => v.id === (selectedView[`${i}:${src}`] ?? r.main_view_id));
+}
+
+function confCell(p, title) {
+  if (p == null) return '<span class="muted">—</span>';
+  const pct = Math.round(p * 100), cls = p >= 0.85 ? 'hi' : p >= 0.6 ? 'md' : 'lo';
+  return `<span class="conf ${cls}" title="${esc(title)}"><span class="bar"><i style="width:${pct}%;background:currentColor"></i></span>${pct}%</span>`;
+}
+
+function srcCell(i, src) {
+  const d = drawings[i], r = d.data?.[src];
+  if (!d.files['.' + src]) return '<span class="muted">—</span>';
+  if (!r) return '<span class="muted">…</span>';
+  if (r.error) return `<span class="err" title="${esc(r.error)}">błąd</span>`;
+  const v = viewOf(i, src);
+  if (!v) return '<span class="muted">brak rzutu</span>';
+  const how = r.read_mode ? 'z napisów' : esc(v.scale);
+  return `${fmt(v.width)} × ${fmt(v.height)}<div class="small muted">${how} · ${Math.round((r.confidence ?? 0) * 100)}%</div>`;
+}
+
+function headline(i) {
+  // wynik: źródło wybrane przez serwer; ręczny wybór rzutu w podglądzie go nadpisuje
+  const d = drawings[i], res = d.data?.result;
+  if (!res) return null;
+  const v = viewOf(i, res.source);
+  return { src: res.source, x: v?.width ?? res.size.x, y: v?.height ?? res.size.y, blank: v ? v.kind === 'blank' : res.is_blank };
+}
+
+function reasonsOf(d) {
+  const out = [];
+  for (const src of ['dxf', 'pdf']) {
+    const r = d.data?.[src];
+    if (r && !r.error) out.push(`${src.toUpperCase()}: ${r.confidence_reasons.join(', ')}`);
+  }
+  if (d.data?.agreement === true) out.push('DXF i PDF zgodne');
+  if (d.data?.agreement === false) out.push('DXF i PDF się różnią');
+  return out.join('\n');
+}
+
+function renderTable() {
+  $('#nofiles').hidden = drawings.length > 0;
+  $('#csv').disabled = $('#clear').disabled = !drawings.some(d => d.data);
+  $('#rows').innerHTML = drawings.map((d, i) => {
+    const kinds = Object.keys(d.files).map(e => e.slice(1).toUpperCase()).join(' + ');
+    const name = `${esc(d.name)} <span class="small muted">${kinds}</span>`;
+    if (d.pending) return `<tr><td>${name}</td><td colspan="7" class="muted">analiza…</td></tr>`;
+    if (d.error) return `<tr data-i="${i}"><td>${name}<div class="err">${esc(d.error)}</div></td><td colspan="7"></td></tr>`;
+    const h = headline(i), data = d.data;
+    const warns = ['dxf', 'pdf'].flatMap(s => data[s] && !data[s].error ? data[s].warnings.map(w => `${s.toUpperCase()}: ${w}`) : []);
+    const warn = warns.length ? `<div class="warn" title="${esc(warns.join('\n'))}">⚠ ${warns.length} ostrzeż.</div>` : '';
+    const agree = data.agreement === true ? '<span class="hi">✓ zgodne</span>'
+      : data.agreement === false ? '<span class="lo">✗ różne</span>' : '<span class="muted">—</span>';
+    return `<tr data-i="${i}" class="${i === current ? 'sel' : ''}">
+      <td>${name}${warn}</td>
+      <td class="num"><strong>${fmt(h?.x)}</strong></td><td class="num"><strong>${fmt(h?.y)}</strong></td>
+      <td>${h ? (h.blank ? '<span class="tag">rozwinięcie</span>' : 'element') + ` <span class="small muted">(${h.src.toUpperCase()})</span>` : '—'}</td>
+      <td>${confCell(data.confidence, reasonsOf(d))}</td>
+      <td class="num">${srcCell(i, 'dxf')}</td><td class="num">${srcCell(i, 'pdf')}</td>
+      <td>${agree}</td></tr>`;
+  }).join('');
+  for (const tr of document.querySelectorAll('#rows tr[data-i]')) tr.onclick = () => show(+tr.dataset.i);
+}
+
+function show(i) {
+  current = i; renderTable();
+  const d = drawings[i];
+  if (!d || !d.data) { $('#canvas').innerHTML = `<div class="empty">${esc(d?.error || 'Brak danych')}</div>`; return; }
+  const avail = ['dxf', 'pdf'].filter(s => d.data[s] && !d.data[s].error);
+  if (!avail.length) {
+    const errs = ['dxf', 'pdf'].map(s => d.data[s]?.error).filter(Boolean);
+    $('#canvas').innerHTML = `<div class="empty">${esc(errs.join(' / ') || 'Brak wyników')}</div>`; return;
+  }
+  const src = avail.includes(currentSrc[i]) ? currentSrc[i] : (d.data.result?.source || avail[0]);
+  const r = d.data[src], sel = viewOf(i, src);
+  const tabs = avail.length > 1 ? `<div class="tabs">${avail.map(s => `<button data-src="${s}" class="${s === src ? 'on' : ''}">${s.toUpperCase()}</button>`).join('')}</div>` : '';
+  let svg = '<div class="empty">Nie znaleziono rzutów.</div>';
+  if (r.views.length) {
+    let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+    for (const v of r.views) { minX=Math.min(minX,v.bbox.min_x); minY=Math.min(minY,v.bbox.min_y);
+      maxX=Math.max(maxX,v.bbox.max_x); maxY=Math.max(maxY,v.bbox.max_y); }
+    const w = maxX-minX || 1, h = maxY-minY || 1, pad = Math.max(w,h)*0.04, sw = Math.max(w,h)/700;
+    const parts = [`<svg viewBox="${minX-pad} ${-maxY-pad} ${w+2*pad} ${h+2*pad}" xmlns="http://www.w3.org/2000/svg">`];
+    for (const s of r.segments || []) {
+      const pts = s.points.map(([x,y]) => `${x},${-y}`).join(' ');
+      parts.push(`<polyline points="${pts}" fill="none" stroke="${s.view_id === sel?.id ? css('--main') : css('--geom')}" stroke-width="${sw}"/>`);
+    }
+    for (const v of r.views) {
+      const b = v.bbox, on = v.id === sel?.id;
+      parts.push(`<rect data-v="${v.id}" x="${b.min_x}" y="${-b.max_y}" width="${b.max_x-b.min_x}" height="${b.max_y-b.min_y}"
+        fill="transparent" style="cursor:pointer" stroke="${on ? css('--main') : css('--view')}" stroke-width="${sw}" stroke-dasharray="${sw*6} ${sw*4}"/>`);
+    }
+    parts.push('</svg>');
+    svg = parts.join('');
+  }
+  const chips = r.views.map(v => `<span data-v="${v.id}" class="${v.id === sel?.id ? 'on' : ''}">#${v.id}: ${fmt(v.width)} × ${fmt(v.height)}${r.read_mode ? '' : ` (${esc(v.scale)})`}${v.kind === 'blank' ? ' – rozwinięcie' : ''}</span>`).join('');
+  const fmtName = { dxf: 'DXF', pdf: 'PDF wektorowy', 'pdf-raster': 'PDF rastrowy' }[r.format] || r.format;
+  $('#canvas').innerHTML = `<div id="preview-head">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><strong>${esc(r.filename)}</strong>
+        <span class="small muted">${fmtName}</span>${tabs}
+        <span>${confCell(r.confidence, r.confidence_reasons.join('\n'))}</span></div>
+      <div class="views">Rzuty (kliknij, by wybrać): ${chips}</div>
+      ${r.read_mode ? '<div class="views">PDF: wymiary przepisane z napisów na rysunku; „—” = na rysunku brak wymiaru gabarytowego (nie jest wyliczany).</div>' : ''}
+      <div class="views">Obrys elementu: ${fmt(r.element_size?.x)} × ${fmt(r.element_size?.y)} · max po rzutach elementu: ${fmt(r.max_view_size?.x)} × ${fmt(r.max_view_size?.y)} ${esc(r.units)}</div>
+      <ul class="reasons">${r.confidence_reasons.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+    </div>` + svg;
+  for (const el of document.querySelectorAll('#canvas [data-v]'))
+    el.onclick = () => { selectedView[`${i}:${src}`] = +el.dataset.v; show(i); };
+  for (const el of document.querySelectorAll('#canvas [data-src]'))
+    el.onclick = () => { currentSrc[i] = el.dataset.src; show(i); };
+}
+
+function exportCsv() {
+  const head = ['rysunek', 'X', 'Y', 'zrodlo', 'wynik', 'pewnosc', 'zgodnosc',
+    'dxf_X', 'dxf_Y', 'dxf_skala', 'dxf_pewnosc', 'pdf_X', 'pdf_Y', 'pdf_skala', 'pdf_pewnosc', 'ostrzezenia'];
+  const lines = [head.join(';')];
+  drawings.forEach((d, i) => {
+    if (d.pending) return;
+    if (d.error || !d.data) { lines.push([d.name, ...Array(14).fill(''), d.error || ''].map(csvCell).join(';')); return; }
+    const h = headline(i), data = d.data;
+    const part = (src) => {
+      const r = data[src], v = viewOf(i, src);
+      return r && !r.error && v ? [num(v.width), num(v.height), v.scale, num(r.confidence)] : ['', '', '', ''];
+    };
+    const warns = ['dxf', 'pdf'].flatMap(s => {
+      const r = data[s]; if (!r) return [];
+      return (r.error ? [r.error] : r.warnings).map(w => `${s.toUpperCase()}: ${w}`);
+    });
+    const agree = data.agreement === true ? 'tak' : data.agreement === false ? 'NIE' : '';
+    lines.push([d.name, num(h?.x), num(h?.y), h?.src ?? '', h ? (h.blank ? 'rozwinięcie' : 'element') : '',
+      num(data.confidence), agree, ...part('dxf'), ...part('pdf'), warns.join(' | ')].map(csvCell).join(';'));
+  });
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'wymiary_rysunkow.csv' });
+  a.click(); URL.revokeObjectURL(a.href);
+}
+const num = (n) => n == null ? '' : String(n).replace('.', ',');
+const csvCell = (s) => { s = String(s ?? ''); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+
+$('#file').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
+$('#csv').onclick = exportCsv;
+$('#clear').onclick = () => { drawings = []; current = null; currentSrc = {}; selectedView = {}; renderTable();
+  $('#canvas').innerHTML = '<div class="empty">Wybierz rysunek z listy, aby zobaczyć podgląd.</div>'; $('#status').textContent = ''; };
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => { e.preventDefault(); addFiles(e.dataTransfer.files); });
+renderTable();
+</script>
+</body>
+</html>
