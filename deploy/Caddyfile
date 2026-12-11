@@ -1,0 +1,29 @@
+# Na razie HTTP po adresie IP (sieć firmowa). Docelowo zamiast ":80" nazwa DNS, np.
+# "dxf.firma.local { tls /certs/dxf.crt /certs/dxf.key ... }" – Caddy przełączy się na HTTPS.
+{
+	admin off
+}
+
+:80 {
+	encode gzip
+	request_body {
+		max_size 500MB
+	}
+	reverse_proxy app:8000 {
+		# paczka PDF z OCR może liczyć się kilka minut
+		transport http {
+			read_timeout 15m
+			write_timeout 15m
+		}
+	}
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+	log {
+		output stdout
+		format console
+	}
+}

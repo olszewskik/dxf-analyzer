@@ -28,12 +28,40 @@ uv run dxf-analyzer analyze --csv "rysunki/*" > wymiary.csv   # DXF i PDF; ta sa
 uv run pytest
 ```
 
-Docker:
+Docker (lokalnie):
 
 ```bash
 docker build -t dxf-analyzer .
 docker run -p 8000:8000 dxf-analyzer
 ```
+
+## Wdrożenie (serwer w sieci firmowej)
+
+`docker compose` uruchamia aplikację (2 procesy uvicorn, użytkownik bez uprawnień roota, system plików
+tylko do odczytu, limit 6 GB RAM) i przed nią Caddy na porcie 80 (`deploy/Caddyfile`: limit 500 MB
+na żądanie, 15 min na odpowiedź – paczki PDF z OCR liczą się długo). Port aplikacji 8000 nie jest
+wystawiony poza sieć Dockera.
+
+Serwer: Ubuntu 26.04 LTS z Dockerem (oficjalne repozytorium), konto usługi `dxf` (grupa `docker`,
+bez hasła i `sudo`), kod w `/opt/dxf-analyzer/app`, pobierany z GitHuba kluczem wdrożeniowym tylko
+do odczytu.
+
+Pierwsze uruchomienie (jako root):
+
+```bash
+sudo -iu dxf git clone git@github.com:olszewskik/dxf-analyzer.git /opt/dxf-analyzer/app
+sudo -iu dxf docker compose -f /opt/dxf-analyzer/app/docker-compose.yml up -d --build
+```
+
+Aktualizacja do najnowszej wersji z `master`:
+
+```bash
+sudo -iu dxf sh -c 'cd app && git pull && docker compose up -d --build'
+```
+
+Stan i logi: `sudo -iu dxf sh -c 'cd app && docker compose ps && docker compose logs --tail 50'`.
+Aplikacja działa na `http://<adres serwera>/`. HTTPS: w `deploy/Caddyfile` zamiast `:80` nazwa DNS
+serwera i certyfikat (opis w komentarzu pliku), w `docker-compose.yml` dodatkowo port 443.
 
 ## Jak działa analiza
 

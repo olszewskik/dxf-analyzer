@@ -1,0 +1,32 @@
+# Wdrożenie testowe w sieci firmowej: Caddy (port 80) -> aplikacja (port 8000 tylko w sieci Dockera).
+# Uruchomienie / aktualizacja:  docker compose up -d --build
+services:
+  app:
+    build: .
+    image: dxf-analyzer:latest
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 6g
+    security_opt:
+      - no-new-privileges:true
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
